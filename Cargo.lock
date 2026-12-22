@@ -2753,7 +2753,6 @@ dependencies = [
  "miden-stark",
  "p3-challenger",
  "p3-field",
- "p3-security",
 ]
 
 [[package]]

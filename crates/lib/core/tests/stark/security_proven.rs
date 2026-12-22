@@ -180,8 +180,8 @@ fn exhaustive_level(parameters: &security::ProofSecurityParameters) -> u64 {
 }
 
 /// Covers no, partial, and full folding (h=6/7, 8, 16), every fixed LDR endpoint (h=6..=11),
-/// and the largest domain (h=29) across all query counts and grinding extremes. Each result must
-/// be conservative and within one bit of native.
+/// and the largest domain (h=29) across positive query counts and grinding extremes.
+/// Each result must be conservative and within one bit of both exhaustive search and native.
 #[test]
 fn deployed_shapes_are_conservative_and_track_exhaustive_search() {
     let mut cases = Vec::new();
@@ -199,7 +199,7 @@ fn deployed_shapes_are_conservative_and_track_exhaustive_search() {
         pvm_parameters(20),
         pvm_parameters(29),
     ] {
-        for queries in 0..=150 {
+        for queries in 1..=150 {
             for (query_pow, deep_pow, folding_pow) in
                 [(0, 0, 0), (31, 0, 0), (0, 31, 0), (0, 0, 31), (31, 31, 31), (17, 12, 4)]
             {
@@ -214,7 +214,7 @@ fn deployed_shapes_are_conservative_and_track_exhaustive_search() {
         }
     }
     for (parameters, actual) in cases.iter().zip(run_estimators(&cases)) {
-        let native = u64::from(parameters.proven_security_level());
+        let native = u64::from(parameters.try_proven_security_report().unwrap().security_level());
         let exhaustive = exhaustive_level(parameters);
         assert!(actual <= native, "overstated native {native}: actual {actual}, {parameters:?}");
         assert!(native - actual <= 1, "lost native {native}: actual {actual}, {parameters:?}");
@@ -259,6 +259,26 @@ fn envelope_without_batching_remains_conservative() {
         assert!(actual <= u64::from(parameters.proven_security_level()), "{parameters:?}");
         let exhaustive = exhaustive_level(parameters);
         assert!(actual <= exhaustive && exhaustive - actual <= 1, "{parameters:?}");
+    }
+}
+
+#[test]
+fn lookup_boundary_borrows_a_bit_only_after_the_slack_is_exhausted() {
+    let mut parameters = vm_parameters(6);
+    parameters.air_shape.lookup = Some(security::LookupShape {
+        max_message_width: 7,
+        fractions_per_row: 1819,
+    });
+    parameters.protocol_params.num_queries = 150;
+    parameters.protocol_params.query_pow_bits = 0;
+    parameters.protocol_params.deep_pow_bits = 31;
+    // At coefficient 9 * 1819 = 16371 the lookup has 75 Q16 units of slack above 106 bits.
+    // The two boundary corrections are 75 and 76 units. The other rounds exceed 106 bits.
+    for (terms, expected) in [(92, 106), (93, 105)] {
+        parameters.num_lookup_boundary_terms = terms;
+        let native = parameters.try_proven_security_report().unwrap();
+        assert_eq!(native.security_level(), expected);
+        assert_eq!(run_estimator(&parameters), u64::from(expected));
     }
 }
 
